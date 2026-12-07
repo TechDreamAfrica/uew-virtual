@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Map, Box, Search, Building2, BookOpen, BedDouble, Dumbbell, ArrowRight, ShieldCheck } from "lucide-react";
+import { Map, Box, Search, Building2, BookOpen, BedDouble, Dumbbell, ArrowRight, Gamepad2, ShieldCheck } from "lucide-react";
 
 export default function Home() {
   return (
@@ -17,6 +17,7 @@ export default function Home() {
             <div className="mt-6 flex flex-wrap gap-3">
               <Link href="/explore" className="flex items-center gap-2 rounded bg-uew-blue px-5 py-3 font-medium text-white hover:bg-uew-sky">Explore Virtual Campus <ArrowRight size={16} /></Link>
               <Link href="/explore?view=map" className="rounded border border-white px-5 py-3 font-medium text-white hover:bg-white/10">View Campus Map</Link>
+              <Link href="/campus-run" className="flex items-center gap-2 rounded border border-uew-gold px-5 py-3 font-medium text-white hover:bg-white/10"><Gamepad2 size={16} /> Play Campus Run</Link>
             </div>
             <p className="mt-4 text-xs text-white/70">Hero image is illustrative. Building data is labelled verified / approximate throughout.</p>
           </div>

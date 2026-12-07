@@ -34,6 +34,9 @@ On the Explore page, visitors can choose a starting facility or use their browse
 
 Walking routes request the OSRM `foot` profile (`NEXT_PUBLIC_OSRM_URL`, default `https://router.project-osrm.org`). The public demo may not provide a foot-profile dataset; when routing is unavailable the UI shows only a straight-line distance, explicitly not a walking route, and omits travel time. Facility coordinates marked approximate are placeholders and can make directions inaccurate. Configure verified facility coordinates and a verified pedestrian-routing service (or self-host OSRM built with foot data) before presenting walking routes or times as reliable.
 
+## Campus Run
+`/campus-run` is a single-player virtual discovery prototype using the existing published location directory and 3D campus scene. Players can customize a simple avatar, complete location discovery and timed missions, earn local XP/badges, and save progress in browser localStorage. The mission guide is a simplified virtual line, not a real walking route; most destination coordinates are approximate placeholders. Shared leaderboards, accounts, and multiplayer are not enabled because this project currently has no secure account or game backend. Desktop controls are WASD/arrows, drag-to-look, Shift to run, and Space to jump; touch movement controls are available on small screens.
+
 ## Map tiles
 Streets: OpenStreetMap. Satellite: Esri World Imagery. Check each provider's current attribution, licensing and usage terms before production; use Google Maps Platform / Mapbox only with the appropriate UEW license.
 

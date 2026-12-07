@@ -23,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Link>
             <nav className="flex items-center gap-1 text-sm">
               <Link className="rounded px-3 py-1.5 hover:bg-uew-mist" href="/explore">Explore Campus</Link>
+              <Link className="rounded px-3 py-1.5 hover:bg-uew-mist" href="/campus-run">Campus Run</Link>
               <Link className="rounded px-3 py-1.5 hover:bg-uew-mist" href="/#about">About UEW</Link>
               <Link className="rounded px-3 py-1.5 hover:bg-uew-mist" href="/#visitor">Visitor Info</Link>
               <Link className="ml-1 rounded bg-uew-blue px-3 py-1.5 font-medium text-white" href="/explore">Explore Virtual Campus</Link>
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <li><Link href="/explore?campus=south" className="hover:text-white">South Campus</Link></li>
                 <li><Link href="/explore?campus=north" className="hover:text-white">North Campus</Link></li>
                 <li><Link href="/explore?view=3d" className="hover:text-white">3D Campus View</Link></li>
+                <li><Link href="/campus-run" className="hover:text-white">Campus Run</Link></li>
                 <li><Link href="/admin" className="hover:text-white">Administrator Login</Link></li>
               </ul>
             </div>

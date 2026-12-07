@@ -5,7 +5,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { CampusLocation, Campus } from "@/lib/types";
 import { CATEGORY_META, CAMPUS_META } from "@/lib/types";
 import type { RouteResult } from "@/lib/store";
-import { Move, MousePointer2, Footprints } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Move, MousePointer2, Footprints } from "lucide-react";
 
 interface Props {
   locations: CampusLocation[];
@@ -13,6 +13,11 @@ interface Props {
   selected: CampusLocation | null;
   onSelect: (l: CampusLocation) => void;
   route: RouteResult | null;
+  initialMode?: "orbit" | "walk";
+  walkTarget?: CampusLocation | null;
+  onArrive?: (location: CampusLocation) => void;
+  paused?: boolean;
+  campusRunControls?: boolean;
 }
 
 function toLocal(lat: number, lng: number, anchor: { lat: number; lng: number }) {
@@ -24,18 +29,49 @@ function toLocal(lat: number, lng: number, anchor: { lat: number; lng: number })
 
 /** Procedural low-poly 3D campus. Buildings are schematic placeholders —
  *  NOT architectural representations of real UEW facilities. */
-export default function Campus3D({ locations, campus, selected, onSelect, route }: Props) {
+export default function Campus3D({
+  locations,
+  campus,
+  selected,
+  onSelect,
+  route,
+  initialMode = "orbit",
+  walkTarget = null,
+  onArrive,
+  paused = false,
+  campusRunControls = false,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const navigationRef = useRef<THREE.Group | null>(null);
-  const modeRef = useRef<"orbit" | "walk">("orbit");
+  const modeRef = useRef<"orbit" | "walk">(initialMode);
   const walkRef = useRef<{ keys: Set<string>; yaw: number; pitch: number }>({ keys: new Set(), yaw: 0, pitch: 0 });
-  const [mode, setMode] = useState<"orbit" | "walk">("orbit");
+  const walkTargetRef = useRef<CampusLocation | null>(walkTarget);
+  const targetIdRef = useRef<string | null>(walkTarget?.id ?? null);
+  const onArriveRef = useRef(onArrive);
+  const arrivedRef = useRef(false);
+  const pausedRef = useRef(paused);
+  const jumpRef = useRef({ queued: false, velocity: 0 });
+  const [mode, setMode] = useState<"orbit" | "walk">(initialMode);
   const [webglOk, setWebglOk] = useState(true);
   const buildingsRef = useRef<THREE.Mesh[]>([]);
+
+  useEffect(() => {
+    walkTargetRef.current = walkTarget;
+    onArriveRef.current = onArrive;
+    if (targetIdRef.current !== (walkTarget?.id ?? null)) {
+      targetIdRef.current = walkTarget?.id ?? null;
+      arrivedRef.current = false;
+    }
+  }, [walkTarget, onArrive]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (paused) walkRef.current.keys.clear();
+  }, [paused]);
 
   useEffect(() => {
     const host = ref.current;
@@ -102,25 +138,58 @@ export default function Campus3D({ locations, campus, selected, onSelect, route 
 
     // Raycast selection
     const ray = new THREE.Raycaster(); const ptr = new THREE.Vector2();
-    renderer.domElement.addEventListener("pointerdown", (e) => {
-      if (modeRef.current === "walk") return;
+    let lookPointerId: number | null = null;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+    const pointerDown = (e: PointerEvent) => {
+      if (modeRef.current === "walk") {
+        lookPointerId = e.pointerId;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        return;
+      }
       const r = renderer.domElement.getBoundingClientRect();
       ptr.x = ((e.clientX - r.left) / r.width) * 2 - 1; ptr.y = -((e.clientY - r.top) / r.height) * 2 + 1;
       ray.setFromCamera(ptr, camera);
       const hit = ray.intersectObjects(meshes)[0];
       if (hit) { const loc = locations.find((x) => x.id === hit.object.userData.locationId); if (loc) onSelect(loc); }
-    });
+    };
+    const pointerMove = (e: PointerEvent) => {
+      if (lookPointerId !== e.pointerId || modeRef.current !== "walk") return;
+      walkRef.current.yaw -= (e.clientX - lastPointerX) * 0.005;
+      walkRef.current.pitch = THREE.MathUtils.clamp(walkRef.current.pitch - (e.clientY - lastPointerY) * 0.005, -0.65, 0.65);
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    };
+    const pointerUp = (e: PointerEvent) => {
+      if (lookPointerId !== e.pointerId) return;
+      lookPointerId = null;
+      if (renderer.domElement.hasPointerCapture(e.pointerId)) renderer.domElement.releasePointerCapture(e.pointerId);
+    };
+    renderer.domElement.addEventListener("pointerdown", pointerDown);
+    renderer.domElement.addEventListener("pointermove", pointerMove);
+    renderer.domElement.addEventListener("pointerup", pointerUp);
+    renderer.domElement.addEventListener("pointercancel", pointerUp);
 
     // Walk controls
-    const down = (e: KeyboardEvent) => walkRef.current.keys.add(e.key.toLowerCase());
-    const up = (e: KeyboardEvent) => walkRef.current.keys.delete(e.key.toLowerCase());
+    const down = (e: KeyboardEvent) => {
+      const key = e.key === " " ? "space" : e.key.toLowerCase();
+      if (key === "space" && !walkRef.current.keys.has(key)) jumpRef.current.queued = true;
+      walkRef.current.keys.add(key);
+    };
+    const up = (e: KeyboardEvent) => walkRef.current.keys.delete(e.key === " " ? "space" : e.key.toLowerCase());
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
 
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
       if (modeRef.current === "walk" && cameraRef.current) {
-        const k = walkRef.current.keys; const speed = 0.9;
+        if (pausedRef.current) {
+          renderer.render(scene, camera);
+          return;
+        }
+        const k = walkRef.current.keys; const speed = k.has("shift") || k.has("run") ? 1.5 : 0.9;
         const fwd = new THREE.Vector3(-Math.sin(walkRef.current.yaw), 0, -Math.cos(walkRef.current.yaw));
         const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
         if (k.has("w") || k.has("arrowup")) camera.position.addScaledVector(fwd, speed);
@@ -128,8 +197,36 @@ export default function Campus3D({ locations, campus, selected, onSelect, route 
         if (k.has("a") || k.has("arrowleft")) camera.position.addScaledVector(right, -speed);
         if (k.has("d") || k.has("arrowright")) camera.position.addScaledVector(right, speed);
         if (k.has("q")) walkRef.current.yaw += 0.03; if (k.has("e")) walkRef.current.yaw -= 0.03;
-        camera.position.y = 3;
-        camera.lookAt(camera.position.clone().add(fwd));
+        if (jumpRef.current.queued && camera.position.y <= 3.01) jumpRef.current.velocity = 0.22;
+        jumpRef.current.queued = false;
+        if (jumpRef.current.velocity !== 0) {
+          camera.position.y += jumpRef.current.velocity;
+          jumpRef.current.velocity -= 0.014;
+          if (camera.position.y <= 3) {
+            camera.position.y = 3;
+            jumpRef.current.velocity = 0;
+          }
+        } else {
+          camera.position.y = 3;
+        }
+        const look = new THREE.Vector3(
+          -Math.sin(walkRef.current.yaw) * Math.cos(walkRef.current.pitch),
+          Math.sin(walkRef.current.pitch),
+          -Math.cos(walkRef.current.yaw) * Math.cos(walkRef.current.pitch),
+        );
+        camera.lookAt(camera.position.clone().add(look));
+
+        const target = walkTargetRef.current;
+        if (target && !arrivedRef.current) {
+          const anchor = CAMPUS_META[campus === "central" ? "south" : campus];
+          const destination = toLocal(target.lat, target.lng, anchor);
+          const dx = camera.position.x - destination.x;
+          const dz = camera.position.z - destination.z;
+          if (dx * dx + dz * dz <= 18 * 18) {
+            arrivedRef.current = true;
+            onArriveRef.current?.(target);
+          }
+        }
       } else controls.update();
       renderer.render(scene, camera);
     };
@@ -137,7 +234,18 @@ export default function Campus3D({ locations, campus, selected, onSelect, route 
 
     const onResize = () => { camera.aspect = host.clientWidth / host.clientHeight; camera.updateProjectionMatrix(); renderer.setSize(host.clientWidth, host.clientHeight); };
     window.addEventListener("resize", onResize);
-    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); renderer.dispose(); if (host.contains(renderer.domElement)) host.removeChild(renderer.domElement); };
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      renderer.domElement.removeEventListener("pointerdown", pointerDown);
+      renderer.domElement.removeEventListener("pointermove", pointerMove);
+      renderer.domElement.removeEventListener("pointerup", pointerUp);
+      renderer.domElement.removeEventListener("pointercancel", pointerUp);
+      renderer.dispose();
+      if (host.contains(renderer.domElement)) host.removeChild(renderer.domElement);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campus]);
 
@@ -230,7 +338,19 @@ export default function Campus3D({ locations, campus, selected, onSelect, route 
       </div>
       {mode === "walk" && (
         <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-md border bg-white px-3 py-2 text-xs shadow-md">
-          <Move size={14} /> {route ? "Follow the highlighted route · " : ""}WASD / Arrow keys to move · Q/E to turn · Schematic model — not to scale
+          <Move size={14} /> {route ? "Follow the highlighted route · " : ""}WASD / arrows move · drag to look · Shift run · Space jump · Q/E turn
+        </div>
+      )}
+      {campusRunControls && mode === "walk" && (
+        <div className="absolute bottom-14 right-3 z-20 grid grid-cols-3 gap-1 sm:hidden" aria-label="Touch movement controls">
+          <span />
+          <button type="button" aria-label="Move forward" className="h-10 w-10 touch-none rounded bg-white/90 shadow" onPointerDown={() => walkRef.current.keys.add("w")} onPointerUp={() => walkRef.current.keys.delete("w")} onPointerCancel={() => walkRef.current.keys.delete("w")} onPointerLeave={() => walkRef.current.keys.delete("w")}><ArrowUp size={18} className="mx-auto" /></button>
+          <button type="button" aria-label="Run" className="h-10 rounded bg-uew-blue px-2 text-xs font-semibold text-white shadow" onPointerDown={() => walkRef.current.keys.add("run")} onPointerUp={() => walkRef.current.keys.delete("run")} onPointerCancel={() => walkRef.current.keys.delete("run")} onPointerLeave={() => walkRef.current.keys.delete("run")}>Run</button>
+          <button type="button" aria-label="Move left" className="h-10 w-10 touch-none rounded bg-white/90 shadow" onPointerDown={() => walkRef.current.keys.add("a")} onPointerUp={() => walkRef.current.keys.delete("a")} onPointerCancel={() => walkRef.current.keys.delete("a")} onPointerLeave={() => walkRef.current.keys.delete("a")}><ArrowLeft size={18} className="mx-auto" /></button>
+          <button type="button" aria-label="Move backward" className="h-10 w-10 touch-none rounded bg-white/90 shadow" onPointerDown={() => walkRef.current.keys.add("s")} onPointerUp={() => walkRef.current.keys.delete("s")} onPointerCancel={() => walkRef.current.keys.delete("s")} onPointerLeave={() => walkRef.current.keys.delete("s")}><ArrowDown size={18} className="mx-auto" /></button>
+          <button type="button" aria-label="Move right" className="h-10 w-10 touch-none rounded bg-white/90 shadow" onPointerDown={() => walkRef.current.keys.add("d")} onPointerUp={() => walkRef.current.keys.delete("d")} onPointerCancel={() => walkRef.current.keys.delete("d")} onPointerLeave={() => walkRef.current.keys.delete("d")}><ArrowRight size={18} className="mx-auto" /></button>
+          <span />
+          <button type="button" aria-label="Jump" className="h-10 rounded bg-uew-green px-2 text-xs font-semibold text-white shadow" onPointerDown={() => { jumpRef.current.queued = true; }}>Jump</button>
         </div>
       )}
       <div className="absolute bottom-3 right-3 z-10 max-w-[240px] rounded-md border bg-white/95 px-3 py-2 text-[11px] text-slate-600 shadow-sm">
