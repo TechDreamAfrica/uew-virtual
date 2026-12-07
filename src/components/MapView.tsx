@@ -4,7 +4,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { CampusLocation, Campus } from "@/lib/types";
 import { CATEGORY_META, CAMPUS_META } from "@/lib/types";
-import { getWalkingRoute, type RouteResult } from "@/lib/store";
+import type { RoutePoint, RouteResult } from "@/lib/store";
 import { Navigation, X, MapPin } from "lucide-react";
 
 interface Props {
@@ -15,8 +15,9 @@ interface Props {
   onCampus: (c: Campus) => void;
   route: RouteResult | null;
   setRoute: (r: RouteResult | null) => void;
-  startPoint: CampusLocation | null;
-  setStartPoint: (l: CampusLocation | null) => void;
+  setStartPoint: (l: RoutePoint | null) => void;
+  onGetDirections: () => void;
+  routeLoading: boolean;
   hiddenCats: Set<string>;
 }
 
@@ -29,14 +30,13 @@ function pin(color: string, selected: boolean) {
   });
 }
 
-export default function MapView({ locations, selected, onSelect, campus, onCampus, route, setRoute, startPoint, setStartPoint, hiddenCats }: Props) {
+export default function MapView({ locations, selected, onSelect, campus, onCampus, route, setRoute, setStartPoint, onGetDirections, routeLoading, hiddenCats }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<L.LayerGroup | null>(null);
   const routeRef = useRef<L.LayerGroup | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
   const [base, setBase] = useState<"streets" | "satellite">("streets");
-  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!ref.current || mapRef.current) return;
@@ -84,18 +84,13 @@ export default function MapView({ locations, selected, onSelect, campus, onCampu
     g.clearLayers();
     if (route) {
       L.polyline(route.coords, { color: "#0B2C5F", weight: 5, opacity: 0.9 }).addTo(g);
-      m.fitBounds(L.latLngBounds(route.coords), { padding: [40, 40] });
+      if (route.coords.length) {
+        L.circleMarker(route.coords[0], { radius: 6, color: "#fff", weight: 2, fillColor: "#2e7d4f", fillOpacity: 1 }).addTo(g);
+        L.circleMarker(route.coords[route.coords.length - 1], { radius: 6, color: "#fff", weight: 2, fillColor: "#b91c1c", fillOpacity: 1 }).addTo(g);
+        m.fitBounds(L.latLngBounds(route.coords), { padding: [40, 40] });
+      }
     }
   }, [route]);
-
-  async function directions() {
-    if (!selected) return;
-    const from = startPoint || locations.find((l) => l.id === "south-anchor") || selected;
-    setLoading(true);
-    const r = await getWalkingRoute(from, selected);
-    setRoute(r);
-    setLoading(false);
-  }
 
   return (
     <div className="relative h-full w-full">
@@ -116,10 +111,10 @@ export default function MapView({ locations, selected, onSelect, campus, onCampu
         <div className="absolute bottom-3 left-3 z-[500] flex flex-wrap items-center gap-2 rounded-md border bg-white px-3 py-2 shadow-md">
           <MapPin size={16} className="text-uew-blue" />
           <span className="text-sm font-semibold">{selected.name}</span>
-          <button onClick={directions} disabled={loading} className="flex items-center gap-1 rounded bg-uew-blue px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50">
-            <Navigation size={13} /> {loading ? "Routing…" : "Get Directions"}
+          <button onClick={onGetDirections} disabled={routeLoading} className="flex items-center gap-1 rounded bg-uew-blue px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50">
+            <Navigation size={13} /> {routeLoading ? "Routing…" : "Get Directions"}
           </button>
-          <button onClick={() => { setStartPoint(selected); }} className="rounded border px-2.5 py-1 text-xs">Set as Start</button>
+          <button onClick={() => { setStartPoint(selected); setRoute(null); }} className="rounded border px-2.5 py-1 text-xs">Set as Start</button>
           <button onClick={() => { setRoute(null); setStartPoint(null); }} className="rounded border px-2 py-1 text-xs"><X size={13} /></button>
         </div>
       )}

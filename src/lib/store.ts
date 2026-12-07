@@ -42,6 +42,7 @@ export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; l
 }
 
 export interface RouteResult { distanceKm: number; durationMin?: number; coords: [number, number][]; source: "osrm" | "straight-line"; }
+export interface RoutePoint { id: string; name: string; lat: number; lng: number; verified?: boolean; }
 
 /** Walking route via OSRM (foot profile); falls back to straight line if unavailable. */
 export async function getWalkingRoute(from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<RouteResult> {

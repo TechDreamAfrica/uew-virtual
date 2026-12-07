@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { CampusLocation, Campus } from "@/lib/types";
 import { CATEGORY_META, CAMPUS_META } from "@/lib/types";
+import type { RouteResult } from "@/lib/store";
 import { Move, MousePointer2, Footprints } from "lucide-react";
 
 interface Props {
@@ -11,16 +12,26 @@ interface Props {
   campus: Campus;
   selected: CampusLocation | null;
   onSelect: (l: CampusLocation) => void;
+  route: RouteResult | null;
+}
+
+function toLocal(lat: number, lng: number, anchor: { lat: number; lng: number }) {
+  return {
+    x: (lng - anchor.lng) * 111320 * Math.cos((anchor.lat * Math.PI) / 180),
+    z: -(lat - anchor.lat) * 110540,
+  };
 }
 
 /** Procedural low-poly 3D campus. Buildings are schematic placeholders —
  *  NOT architectural representations of real UEW facilities. */
-export default function Campus3D({ locations, campus, selected, onSelect }: Props) {
+export default function Campus3D({ locations, campus, selected, onSelect, route }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const navigationRef = useRef<THREE.Group | null>(null);
+  const modeRef = useRef<"orbit" | "walk">("orbit");
   const walkRef = useRef<{ keys: Set<string>; yaw: number; pitch: number }>({ keys: new Set(), yaw: 0, pitch: 0 });
   const [mode, setMode] = useState<"orbit" | "walk">("orbit");
   const [webglOk, setWebglOk] = useState(true);
@@ -76,13 +87,9 @@ export default function Campus3D({ locations, campus, selected, onSelect }: Prop
 
     // Buildings (schematic boxes, scaled from lat/lng offsets around campus anchor)
     const anchor = CAMPUS_META[campus === "central" ? "south" : campus];
-    const toLocal = (l: CampusLocation) => ({
-      x: (l.lng - anchor.lng) * 111320 * Math.cos((anchor.lat * Math.PI) / 180),
-      z: -(l.lat - anchor.lat) * 110540,
-    });
     const meshes: THREE.Mesh[] = [];
     locations.filter((l) => l.published && (campus === "central" || l.campus === campus)).forEach((l, i) => {
-      const p = toLocal(l);
+      const p = toLocal(l.lat, l.lng, anchor);
       const h = 10 + ((i * 7) % 18);
       const geo = new THREE.BoxGeometry(18, h, 14);
       const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(CATEGORY_META[l.category].color) });
@@ -96,7 +103,7 @@ export default function Campus3D({ locations, campus, selected, onSelect }: Prop
     // Raycast selection
     const ray = new THREE.Raycaster(); const ptr = new THREE.Vector2();
     renderer.domElement.addEventListener("pointerdown", (e) => {
-      if (mode === "walk") return;
+      if (modeRef.current === "walk") return;
       const r = renderer.domElement.getBoundingClientRect();
       ptr.x = ((e.clientX - r.left) / r.width) * 2 - 1; ptr.y = -((e.clientY - r.top) / r.height) * 2 + 1;
       ray.setFromCamera(ptr, camera);
@@ -112,7 +119,7 @@ export default function Campus3D({ locations, campus, selected, onSelect }: Prop
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      if (mode === "walk" && cameraRef.current) {
+      if (modeRef.current === "walk" && cameraRef.current) {
         const k = walkRef.current.keys; const speed = 0.9;
         const fwd = new THREE.Vector3(-Math.sin(walkRef.current.yaw), 0, -Math.cos(walkRef.current.yaw));
         const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
@@ -135,16 +142,75 @@ export default function Campus3D({ locations, campus, selected, onSelect }: Prop
   }, [campus]);
 
   useEffect(() => {
+    modeRef.current = mode;
     if (!controlsRef.current || !cameraRef.current) return;
+    const camera = cameraRef.current;
     if (mode === "walk") {
       controlsRef.current.enabled = false;
-      cameraRef.current.position.set(0, 3, 120);
-      walkRef.current.yaw = Math.PI;
+      const anchor = CAMPUS_META[campus === "central" ? "south" : campus];
+      const start = route?.coords[0];
+      const startPosition = start ? toLocal(start[0], start[1], anchor) : { x: 0, z: 120 };
+      camera.position.set(startPosition.x, 3, startPosition.z);
+      const next = route?.coords[1];
+      if (start && next) {
+        const nextPosition = toLocal(next[0], next[1], anchor);
+        walkRef.current.yaw = Math.atan2(-(nextPosition.x - startPosition.x), -(nextPosition.z - startPosition.z));
+      } else {
+        walkRef.current.yaw = 0;
+      }
+      walkRef.current.keys.clear();
     } else {
       controlsRef.current.enabled = true;
-      cameraRef.current.position.set(0, 180, 260);
+      camera.position.set(0, 180, 260);
     }
-  }, [mode]);
+  }, [mode, route, campus]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || !route?.coords.length) return;
+    const anchor = CAMPUS_META[campus === "central" ? "south" : campus];
+    const points = route.coords.map(([lat, lng]) => {
+      const point = toLocal(lat, lng, anchor);
+      return new THREE.Vector3(point.x, 1.5, point.z);
+    });
+    const group = new THREE.Group();
+    if (points.length > 1) {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const segments = Math.min(800, Math.max(24, points.length * 2));
+      const path = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, segments, 1.2, 6, false),
+        new THREE.MeshBasicMaterial({ color: 0x00d7ff }),
+      );
+      group.add(path);
+    }
+    const startMarker = new THREE.Mesh(
+      new THREE.SphereGeometry(3, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e }),
+    );
+    startMarker.position.copy(points[0]);
+    startMarker.position.y = 4;
+    group.add(startMarker);
+    const endMarker = new THREE.Mesh(
+      new THREE.SphereGeometry(3, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+    );
+    endMarker.position.copy(points[points.length - 1]);
+    endMarker.position.y = 4;
+    group.add(endMarker);
+    scene.add(group);
+    navigationRef.current = group;
+    return () => {
+      scene.remove(group);
+      group.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach((material) => material.dispose());
+        }
+      });
+      if (navigationRef.current === group) navigationRef.current = null;
+    };
+  }, [route, campus]);
 
   useEffect(() => {
     buildingsRef.current.forEach((b) => {
@@ -164,7 +230,7 @@ export default function Campus3D({ locations, campus, selected, onSelect }: Prop
       </div>
       {mode === "walk" && (
         <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-md border bg-white px-3 py-2 text-xs shadow-md">
-          <Move size={14} /> WASD / Arrow keys to move · Q/E to turn · Schematic model — not to scale
+          <Move size={14} /> {route ? "Follow the highlighted route · " : ""}WASD / Arrow keys to move · Q/E to turn · Schematic model — not to scale
         </div>
       )}
       <div className="absolute bottom-3 right-3 z-10 max-w-[240px] rounded-md border bg-white/95 px-3 py-2 text-[11px] text-slate-600 shadow-sm">

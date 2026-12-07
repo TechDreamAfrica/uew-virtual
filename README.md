@@ -30,7 +30,9 @@ To make it production-ready:
 5. Test rules with Firebase Emulator Suite, then deploy (`npm run build`).
 
 ## Routing
-Walking routes request the OSRM `foot` profile (`NEXT_PUBLIC_OSRM_URL`, default `https://router.project-osrm.org`). The public demo may not provide a foot-profile dataset; when routing is unavailable the UI shows only a straight-line distance, explicitly not a walking route, and omits travel time. Configure a verified pedestrian-routing service (or self-host OSRM built with foot data) before presenting walking routes or times as reliable.
+On the Explore page, visitors can choose a starting facility or use their browser's current location, select a destination, and view the route on either the interactive map or the 3D campus. Device location requires permission and a secure context (HTTPS or localhost). Walk Mode starts at the route origin and displays the route trace; use WASD / arrow keys to move and Q/E to turn.
+
+Walking routes request the OSRM `foot` profile (`NEXT_PUBLIC_OSRM_URL`, default `https://router.project-osrm.org`). The public demo may not provide a foot-profile dataset; when routing is unavailable the UI shows only a straight-line distance, explicitly not a walking route, and omits travel time. Facility coordinates marked approximate are placeholders and can make directions inaccurate. Configure verified facility coordinates and a verified pedestrian-routing service (or self-host OSRM built with foot data) before presenting walking routes or times as reliable.
 
 ## Map tiles
 Streets: OpenStreetMap. Satellite: Esri World Imagery. Check each provider's current attribution, licensing and usage terms before production; use Google Maps Platform / Mapbox only with the appropriate UEW license.
